@@ -1,0 +1,32 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: always
+
+  product-service:
+    build: ./product-service
+    image: ${DOCKER_USER:-local}/ecommerce-product:${IMAGE_TAG:-latest}
+    ports:
+      - "5001:5001"
+    restart: always
+
+  cart-service:
+    build: ./cart-service
+    image: ${DOCKER_USER:-local}/ecommerce-cart:${IMAGE_TAG:-latest}
+    ports:
+      - "5002:5002"
+    environment:
+      - REDIS_HOST=redis
+    depends_on:
+      - redis
+    restart: always
+
+  frontend:
+    build: ./frontend
+    image: ${DOCKER_USER:-local}/ecommerce-frontend:${IMAGE_TAG:-latest}
+    ports:
+      - "3000:80"
+    depends_on:
+      - product-service
+      - cart-service
+    restart: always

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>DevOps Microservices Store</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 40px auto; }
+    .card { border: 1px solid #ddd; padding: 15px; margin: 10px 0; border-radius: 6px; display: flex; justify-content: space-between; }
+    button { background: #007bff; color: white; border: none; padding: 8px 14px; border-radius: 4px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>DevOps Store (v1.0)</h1>
+  <h2>Products</h2>
+  <div id="products">Loading...</div>
+  <h2>Your Cart (<span id="count">0</span>)</h2>
+  <ul id="cart"></ul>
+  <script>
+    const host = window.location.hostname;
+    async function loadData() {
+      const products = await (await fetch(`http://${host}:5001/products`)).json();
+      document.getElementById('products').innerHTML = products.map(p => `
+        <div class="card">
+          <span><strong>${p.name}</strong> - ₹${p.price}</span>
+          <button onclick='addToCart(${JSON.stringify(p)})'>Add to Cart</button>
+        </div>`).join('');
+      const cart = await (await fetch(`http://${host}:5002/cart`)).json();
+      document.getElementById('count').innerText = cart.length;
+      document.getElementById('cart').innerHTML = cart.map(i => `<li>${i.name} - ₹${i.price}</li>`).join('');
+    }
+    async function addToCart(item) {
+      await fetch(`http://${host}:5002/cart`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item)
+      });
+      loadData();
+    }
+    loadData();
+  </script>
+</body>
+</html>

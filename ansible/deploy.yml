@@ -1,0 +1,6 @@
+---
+- name: Deploy E-commerce Microservices
+  hosts: webservers
+  become: yes
+  roles:
+    - deploy

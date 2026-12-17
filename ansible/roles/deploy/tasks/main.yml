@@ -1,0 +1,31 @@
+---
+- name: Install Docker and Compose plugin
+  apt:
+    name:
+      - docker.io
+      - docker-compose-v2
+    state: present
+    update_cache: yes
+
+- name: Ensure Docker service is running
+  service:
+    name: docker
+    state: started
+    enabled: yes
+
+- name: Create app directory
+  file:
+    path: /opt/ecommerce
+    state: directory
+
+- name: Copy docker-compose.yml
+  copy:
+    src: ../../../../app/docker-compose.yml
+    dest: /opt/ecommerce/docker-compose.yml
+
+- name: Pull and start containers
+  shell: |
+    DOCKER_USER={{ docker_user }} IMAGE_TAG={{ image_tag }} docker compose pull
+    DOCKER_USER={{ docker_user }} IMAGE_TAG={{ image_tag }} docker compose up -d
+  args:
+    chdir: /opt/ecommerce
