@@ -1,0 +1,102 @@
+pipeline {
+    agent any
+    environment {
+        DOCKER_USER = '431605'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+    }
+    stages {
+        stage('1. Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        stage('2. Unit Tests') {
+            steps {
+                sh '''
+                    docker build -t test-prod ./app/product-service && docker run --rm test-prod python test_app.py
+                    docker build -t test-cart ./app/cart-service && docker run --rm test-cart python test_app.py
+                '''
+            }
+        }
+        stage('3. SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh '''
+                        sonar-scanner \
+                          -Dsonar.projectKey=ecommerce-app \
+                          -Dsonar.sources=app
+                    '''
+                }
+            }
+        }
+        stage('4. Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+        stage('5. Docker Build') {
+            steps {
+                sh '''
+                    docker build -t ${DOCKER_USER}/ecommerce-product:${IMAGE_TAG} ./app/product-service
+                    docker build -t ${DOCKER_USER}/ecommerce-cart:${IMAGE_TAG} ./app/cart-service
+                    docker build -t ${DOCKER_USER}/ecommerce-frontend:${IMAGE_TAG} ./app/frontend
+                '''
+            }
+        }
+        stage('6. Trivy Security Scan') {
+            steps {
+                sh '''
+                    trivy image --severity CRITICAL --exit-code 1 ${DOCKER_USER}/ecommerce-product:${IMAGE_TAG}
+                    trivy image --severity CRITICAL --exit-code 1 ${DOCKER_USER}/ecommerce-cart:${IMAGE_TAG}
+                    trivy image --severity CRITICAL --exit-code 1 ${DOCKER_USER}/ecommerce-frontend:${IMAGE_TAG}
+                '''
+            }
+        }
+        stage('7. Push Images') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                    sh '''
+                        echo "$PASS" | docker login -u "$USER" --password-stdin
+                        docker push ${DOCKER_USER}/ecommerce-product:${IMAGE_TAG}
+                        docker push ${DOCKER_USER}/ecommerce-cart:${IMAGE_TAG}
+                        docker push ${DOCKER_USER}/ecommerce-frontend:${IMAGE_TAG}
+                    '''
+                }
+            }
+        }
+        stage('8. Deploy Dev & Staging') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'ec2-ssh-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''
+                        ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i ansible/inventories/dev.ini ansible/deploy.yml --private-key $SSH_KEY -u $SSH_USER -e "docker_user=${DOCKER_USER} image_tag=${IMAGE_TAG}"
+                        ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i ansible/inventories/stage.ini ansible/deploy.yml --private-key $SSH_KEY -u $SSH_USER -e "docker_user=${DOCKER_USER} image_tag=${IMAGE_TAG}"
+                    '''
+                }
+            }
+        }
+        stage('9. Production Approval Gate') {
+            steps {
+                input message: 'Staging verified! Approve deployment to Production?', ok: 'Deploy to Prod'
+            }
+        }
+        stage('10. Deploy Production') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'ec2-ssh-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''
+                                            ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i ansible/inventories/prod.ini ansible/deploy.yml --private-key $SSH_KEY -u $SSH_USER -e "docker_user=${DOCKER_USER} image_tag=${IMAGE_TAG}"
+                    '''
+                }
+            }
+        }
+    }
+    post {
+        success {
+            echo "Pipeline succeeded! Build #${BUILD_NUMBER} deployed."
+        }
+        failure {
+            echo "Pipeline failed! Check SonarQube, Trivy, or deployment logs."
+        }
+    }
+}
