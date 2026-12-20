@@ -21,11 +21,9 @@ pipeline {
         stage('3. SonarQube Analysis') {
             steps {
                 withSonarQubeEnv('SonarQube') {
-                    sh '''
-                        sonar-scanner \
-                          -Dsonar.projectKey=ecommerce-app \
-                          -Dsonar.sources=app
-                    '''
+  withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN_VAL')]) {
+    sh 'sonar-scanner -Dsonar.projectKey=ecommerce-app -Dsonar.sources=app -Dsonar.login=$SONAR_TOKEN_VAL'
+  }
                 }
             }
         }
